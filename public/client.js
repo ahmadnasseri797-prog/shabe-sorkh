@@ -1,0 +1,19 @@
+const socket=io();let room=null,me=null,myRole=null,isHost=false,players=[],phase="";
+const $=id=>document.getElementById(id);function toast(t){$("toast").textContent=t;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2600)}
+function screen(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id))}
+function name(){return $("name").value.trim()||"بازیکن"}
+$("create").onclick=()=>socket.emit("create",{name:name(),scenario:"classic",mafiaCount:1});
+$("join").onclick=()=>socket.emit("join",{name:name(),code:$("code").value.trim()});
+socket.on("connect",()=>$("status").textContent="متصل");socket.on("disconnect",()=>$("status").textContent="قطع اتصال");
+socket.on("joined",x=>{room=x.code;isHost=x.host;$("roomcode").textContent=room;screen("lobby")});
+socket.on("errorMsg",toast);socket.on("notice",toast);
+socket.on("private",p=>{myRole=p.roleKey;$("role").textContent=p.role?.name||"—";$("desc").textContent=p.role?.desc||"";});
+socket.on("privateResult",r=>toast(r.text));
+socket.on("room",r=>{if(room&&r.code!==room)return;room=r.code;players=r.players;isHost=r.host===socket.id;phase=r.phase;if(r.state==="lobby"){screen("lobby");$("count").textContent=players.length+" نفر";$("players").innerHTML=players.map(p=>`<div class="person">${esc(p.name)} ${p.isHost?"👑":""} ${p.connected?"":"(قطع اتصال)"}</div>`).join("");$("settings").classList.toggle("hidden",!isHost);$("lobbyhint").textContent=isHost?"حداقل ۵ نفر؛ بعد از ورود دوستان شروع کن.":"منتظر میزبان بمان.";return}
+screen("game");$("phase").textContent=({night:"شب",day:"روز",vote:"رأی‌گیری",ended:"پایان"})[r.phase]||r.phase;$("round").textContent="دور "+r.round;$("stage").textContent=({night:"شب فرا رسیده",day:"گفت‌وگوی روز",vote:"رأی‌گیری",ended:"بازی تمام شد"})[r.phase]||"بازی";$("stageText").textContent=r.phase==="night"?"کنش شبانه نقش خود را انتخاب کن.":r.phase==="day"?"گفت‌وگو کنید؛ سپس میزبان مرحله رأی‌گیری را آغاز می‌کند.":r.phase==="vote"?"به یک بازیکن زنده رأی بده.":"نتیجه بازی مشخص شد.";
+$("gplayers").innerHTML=players.map(p=>`<div class="person">${esc(p.name)} <span>${p.alive?"زنده":"حذف‌شده"}</span></div>`).join("");$("hostcontrols").classList.toggle("hidden",!isHost||r.phase==="ended");renderActions();});
+function renderActions(){let a=$("actions");a.innerHTML="";let role=myRole;let action=phase==="night"?({mafia:["kill","انتخاب هدف مافیا"],doctor:["save","محافظت پزشک"],detective:["inspect","استعلام کارآگاه"]})[role]:null;if(phase==="vote")action=["vote","رأی حذف"];if(!action)return;let type=Array.isArray(action)?action[0]:action[0],title=Array.isArray(action)?action[1]:action[1];let h=document.createElement("h3");h.textContent=title;a.appendChild(h);players.filter(p=>p.alive&&p.id!==socket.id||p.alive&&type==="save").forEach(p=>{let b=document.createElement("button");b.className="primary";b.style.margin="5px 0";b.textContent=p.name;b.onclick=()=>socket.emit(type==="vote"?"vote":"action",type==="vote"?{target:p.id}:{type,target:p.id});a.appendChild(b)})}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+$("start").onclick=()=>socket.emit("start",{scenario:$("scenario").value,mafiaCount:$("mafia").value});$("advance").onclick=()=>socket.emit("advance");$("back").onclick=()=>screen("home");$("copy").onclick=()=>navigator.clipboard?.writeText(room).then(()=>toast("کد کپی شد"));
+$("send").onclick=send;$("message").addEventListener("keydown",e=>{if(e.key==="Enter")send()});function send(){let text=$("message").value.trim();if(text){socket.emit("chat",{text});$("message").value=""}}
+socket.on("chat",m=>{let d=document.createElement("div");d.className="chatline";d.innerHTML=`<b>${esc(m.name)}:</b> ${esc(m.text)}`;$("chat").appendChild(d);$("chat").scrollTop=$("chat").scrollHeight});
